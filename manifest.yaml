@@ -1,0 +1,33 @@
+id: rastrokit-auto-suggest
+name: Auto Suggest
+version: 0.1.0
+capabilities: []
+author: Rastro
+shortDescription: Sugere automaticamente as issues unicas trabalhadas no dia a partir da timeline do Observar.
+description: Identifica issues unicas na timeline do Observar em background (offline) e cria uma sugestao por issue com 0h na tela de Entrada de Tempo, evitando duplicatas.
+iconUrl: https://raw.githubusercontent.com/rastrokit/auto-suggest-addon/main/src/icon.png
+sourceUrl: https://github.com/rastrokit/auto-suggest-addon
+homepage: https://github.com/rastrokit/auto-suggest-addon#readme
+tags:
+  - auto-suggest
+  - observer
+  - productivity
+  - offline
+tier: free
+main: dist/index.js
+downloadUrl: https://github.com/rastrokit/auto-suggest-addon/releases/download/v0.1.0/rastrokit-auto-suggest-0.1.0.tladdon
+sha256: 5a00f9f170182d067d7ccc5e6e8f9d0163610a7c3cfd8ac9bee369571d4b15d6
+size: 1469782
+requiredApiVersion: '>=0.21.0'
+releaseDate: '2026-12-18'
+changelog:
+  - 'Initial release: Auto Suggest with generation-scoped clear-dismissed'
+packages:
+  - version: 0.1.0
+    downloadUrl: https://github.com/rastrokit/auto-suggest-addon/releases/download/v0.1.0/rastrokit-auto-suggest-0.1.0.tladdon
+    requiredApiVersion: '>=0.21.0'
+    releaseDate: '2026-12-18'
+    sha256: 5a00f9f170182d067d7ccc5e6e8f9d0163610a7c3cfd8ac9bee369571d4b15d6
+    size: 1469782
+    changelog:
+      - 'Initial release: Auto Suggest with generation-scoped clear-dismissed'

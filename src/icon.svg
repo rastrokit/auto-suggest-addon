@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none">
+  <defs>
+    <linearGradient id="ticket-grad" x1="20" y1="40" x2="165" y2="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="55%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+    <linearGradient id="spark-grad" x1="126" y1="18" x2="184" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#FB7185" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+  </defs>
+
+  <!-- Notched Ticket Silhouette (transparent background, bold for 16px-256px) -->
+  <path
+    d="M38 48C28.059 48 20 56.059 20 66V83C28.837 83 36 90.163 36 99C36 107.837 28.837 115 20 115V134C20 143.941 28.059 152 38 152H148C157.941 152 166 143.941 166 134V115C157.163 115 150 107.837 150 99C150 90.163 157.163 83 166 83V66C166 56.059 157.941 48 148 48H38Z"
+    fill="url(#ticket-grad)"
+  />
+
+  <!-- Crisp inner highlight -->
+  <path
+    d="M38 50.5H148C156.56 50.5 163.5 57.44 163.5 66V80.65C154.52 82.06 147.5 89.76 147.5 99C147.5 108.24 154.52 115.94 163.5 117.35V134C163.5 142.56 156.56 149.5 148 149.5H38C29.44 149.5 22.5 142.56 22.5 134V117.35C31.48 115.94 38.5 108.24 38.5 99C38.5 89.76 31.48 82.06 22.5 80.65V66C22.5 57.44 29.44 50.5 38 50.5Z"
+    stroke="#FFFFFF"
+    stroke-opacity="0.22"
+    stroke-width="2"
+  />
+
+  <!-- Bold # symbol inside ticket -->
+  <path
+    d="M66 78L61 120M86 78L81 120M52 91H94M49 107H91"
+    stroke="#FFFFFF"
+    stroke-width="9"
+    stroke-linecap="round"
+  />
+
+  <!-- Suggested text bars -->
+  <rect x="104" y="85" width="34" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.92" />
+  <rect x="104" y="105" width="24" height="10" rx="5" fill="#E0E7FF" fill-opacity="0.65" />
+
+  <!-- Bold 4-point AI Sparkle -->
+  <path
+    d="M155 16C158.2 38.8 161.2 41.8 184 45C161.2 48.2 158.2 51.2 155 74C151.8 51.2 148.8 48.2 126 45C148.8 41.8 151.8 38.8 155 16Z"
+    fill="url(#spark-grad)"
+  />
+</svg>
