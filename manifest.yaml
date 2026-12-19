@@ -1,6 +1,6 @@
 id: rastrokit-auto-suggest
 name: Auto Suggest
-version: 0.1.1
+version: 0.1.2
 capabilities: []
 author: Rastro
 shortDescription: Sugere automaticamente as issues unicas trabalhadas no dia a partir da timeline do Observar.
@@ -15,14 +15,22 @@ tags:
   - offline
 tier: free
 main: dist/index.js
-downloadUrl: https://github.com/rastrokit/auto-suggest-addon/releases/download/v0.1.1/rastrokit-auto-suggest-0.1.1.tladdon
-sha256: 83502ab00275f58924c1630df6f1ea02a27017b909e2bcde2b7302ae6266448b
-size: 1471051
+downloadUrl: https://github.com/rastrokit/auto-suggest-addon/releases/download/v0.1.2/rastrokit-auto-suggest-0.1.2.tladdon
+sha256: 7dbf82fbb3859130cfc62bf5118e9177c4087bb193e54f6d66a3fc5b2c2b9b68
+size: 1474488
 requiredApiVersion: '>=0.22.0'
 releaseDate: '2026-12-19'
 changelog:
   - 'Initial release: Auto Suggest with generation-scoped clear-dismissed'
 packages:
+  - version: 0.1.2
+    downloadUrl: https://github.com/rastrokit/auto-suggest-addon/releases/download/v0.1.2/rastrokit-auto-suggest-0.1.2.tladdon
+    requiredApiVersion: '>=0.22.0'
+    releaseDate: '2026-12-19'
+    sha256: 7dbf82fbb3859130cfc62bf5118e9177c4087bb193e54f6d66a3fc5b2c2b9b68
+    size: 1474488
+    changelog:
+      - 'Initial release: Auto Suggest with generation-scoped clear-dismissed'
   - version: 0.1.1
     downloadUrl: https://github.com/rastrokit/auto-suggest-addon/releases/download/v0.1.1/rastrokit-auto-suggest-0.1.1.tladdon
     requiredApiVersion: '>=0.22.0'
