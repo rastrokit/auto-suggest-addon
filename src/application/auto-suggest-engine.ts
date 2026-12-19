@@ -322,6 +322,9 @@ export class IssueTrackerEngine {
       })
     }
 
+    const hasManualEntriesOnDate = existingEntries.some(
+      (entry) => entry.status !== 'suggestion',
+    )
     const blocks = sessionizeTimeline({
       workspaceId,
       date,
@@ -331,6 +334,7 @@ export class IssueTrackerEngine {
       activeTimer: null,
       punchDay,
       config,
+      hasManualEntriesOnDate,
     })
 
     const isNonWorkingDay =
@@ -460,9 +464,7 @@ export class IssueTrackerEngine {
         continue
       }
 
-      const generation =
-        memoryState.generation !== undefined ? memoryState.generation : 0
-      const identity = createDeterministicIdentity(issueKey, generation)
+      const identity = createDeterministicIdentity(issueKey, memoryState.generation)
       const payload: LocalEntryInput = {
         taskId: candidate.task.taskId,
         timeSpentSeconds: 0,

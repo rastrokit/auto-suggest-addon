@@ -62,15 +62,7 @@ export class OnnxSemanticScorer implements ISemanticScorer {
     const extractor = await this.getExtractor()
 
     for (const task of tasks) {
-      const versionKey = `${task.taskId}:${task.updatedAt}`
-      const cached = this.taskCache.get(task.taskId)
-
-      if (cached !== undefined && cached.versionKey === versionKey) {
-        continue
-      }
-
-      const vector = await this.embed(extractor, buildTaskText(task))
-      this.taskCache.set(task.taskId, { versionKey, vector })
+      await this.getOrEmbedTask(extractor, task)
     }
   }
 
@@ -84,25 +76,36 @@ export class OnnxSemanticScorer implements ISemanticScorer {
       return []
     }
 
-    await this.warmTasks(tasks)
     const extractor = await this.getExtractor()
     const queryVector = await this.embed(extractor, trimmed.slice(0, 512))
     const results: SemanticScoreResult[] = []
 
     for (const task of tasks) {
-      const cached = this.taskCache.get(task.taskId)
-
-      if (cached === undefined) {
-        continue
-      }
-
-      const similarity = cosineSimilarity(queryVector, cached.vector)
+      const taskVector = await this.getOrEmbedTask(extractor, task)
+      const similarity = cosineSimilarity(queryVector, taskVector)
       results.push({ taskId: task.taskId, similarity })
     }
 
     results.sort((left, right) => right.similarity - left.similarity)
 
     return results.slice(0, 10)
+  }
+
+  private async getOrEmbedTask(
+    extractor: FeatureExtractionPipeline,
+    task: CoreTask,
+  ): Promise<Float32Array> {
+    const versionKey = `${task.taskId}:${task.updatedAt}`
+    const cached = this.taskCache.get(task.taskId)
+
+    if (cached !== undefined && cached.versionKey === versionKey) {
+      return cached.vector
+    }
+
+    const vector = await this.embed(extractor, buildTaskText(task))
+    this.taskCache.set(task.taskId, { versionKey, vector })
+
+    return vector
   }
 
   private async getExtractor(): Promise<FeatureExtractionPipeline> {

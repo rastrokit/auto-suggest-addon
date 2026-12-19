@@ -81,7 +81,7 @@ export interface PublishedSuggestionRecord {
 }
 
 export interface AssociativeMemoryState {
-  readonly generation?: number
+  readonly generation: number
   readonly lastProcessedByDate: Record<string, number>
   readonly contextWeights: Record<string, Record<string, number>>
   readonly publishedSuggestions: PublishedSuggestionRecord[]

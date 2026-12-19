@@ -1,5 +1,6 @@
 import type { AddonObserverTimelineItem, AddonSettingScalarValue } from '@rastrokit/sdk'
 
+import { stripDurationAnnotations } from './noise-filter'
 import type { TimelineSignalEvent } from './types'
 
 const HASH_ISSUE_PATTERN = /(?:^|[^\w])#(\d{3,10})\b/g
@@ -7,10 +8,6 @@ const KEY_ISSUE_PATTERN = /\b([A-Z][A-Z0-9]{1,9}-\d{1,8})\b/g
 
 function pushUnique(target: string[], value: string): void {
   const trimmed = value.trim()
-
-  if (trimmed.length === 0) {
-    return
-  }
 
   if (!target.includes(trimmed)) {
     target.push(trimmed)
@@ -127,7 +124,8 @@ export function extractTimelineSignal(
     pushUnique(contextKeys, `project:${project.toLowerCase()}`)
   }
 
-  const textParts = [item.title, subtitle, groupLabel, repository, branch, project].filter(
+  const cleanSubtitle = stripDurationAnnotations(subtitle)
+  const textParts = [item.title.trim(), cleanSubtitle, groupLabel, repository, branch, project].filter(
     (part) => part.length > 0,
   )
 

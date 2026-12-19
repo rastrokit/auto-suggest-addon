@@ -207,7 +207,7 @@ export class IssueTrackerAddon implements IAddon {
       if (typeof target === 'string' && target.length > 0) {
         const summary = await this.triggerForWorkspace(target)
 
-        return { summaries: summary !== null ? [summary] : [] }
+        return { summaries: [summary] }
       }
 
       const summaries = await this.triggerAllWorkspaces()
@@ -226,7 +226,7 @@ export class IssueTrackerAddon implements IAddon {
           await this.storageRepo.clearDismissed(target)
           const summary = await this.triggerForWorkspace(target)
 
-          return { cleared: 1, summaries: summary !== null ? [summary] : [] }
+          return { cleared: 1, summaries: [summary] }
         }
 
         const workspacesResult = await this.activeContext.core.workspaces.list()
@@ -284,7 +284,7 @@ export class IssueTrackerAddon implements IAddon {
     this.activeContext = null
   }
 
-  private async triggerAllWorkspaces(): Promise<
+  async triggerAllWorkspaces(): Promise<
     Array<IssueTrackerRunSummary | { workspaceId: string; error: string }>
   > {
     if (this.activeContext === null) {
@@ -303,10 +303,7 @@ export class IssueTrackerAddon implements IAddon {
 
     for (const workspace of workspacesResult.success) {
       const summary = await this.triggerForWorkspace(workspace.id)
-
-      if (summary !== null) {
-        results.push(summary)
-      }
+      results.push(summary)
     }
 
     return results
@@ -314,7 +311,7 @@ export class IssueTrackerAddon implements IAddon {
 
   private async triggerForWorkspace(
     workspaceId: string,
-  ): Promise<IssueTrackerRunSummary | { workspaceId: string; error: string } | null> {
+  ): Promise<IssueTrackerRunSummary | { workspaceId: string; error: string }> {
     if (this.engine === null || this.runningWorkspaces.has(workspaceId)) {
       return { workspaceId, error: 'ALREADY_RUNNING_OR_NO_ENGINE' }
     }

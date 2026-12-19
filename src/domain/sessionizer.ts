@@ -3,6 +3,7 @@ import type {
   TimerStateDTO,
 } from '@rastrokit/sdk'
 
+import { isEntertainmentNoiseText } from './noise-filter'
 import type {
   AutoSuggestConfig,
   TimeIntervalMs,
@@ -33,21 +34,14 @@ export interface SessionizeInput {
   readonly activeTimer: TimerStateDTO | null
   readonly punchDay: PunchDayLike | null
   readonly config: AutoSuggestConfig
+  readonly hasManualEntriesOnDate?: boolean
 }
 
 function mergeIntervals(intervals: readonly TimeIntervalMs[]): TimeIntervalMs[] {
-  if (intervals.length === 0) {
-    return []
-  }
-
   const sorted = [...intervals].sort((left, right) => left.startMs - right.startMs)
   const merged: TimeIntervalMs[] = []
 
   for (const current of sorted) {
-    if (current.endMs <= current.startMs) {
-      continue
-    }
-
     const previous = merged.at(-1)
 
     if (previous === undefined) {
@@ -209,7 +203,10 @@ function buildWorkBlock(
       }
     }
 
-    if (event.searchText.length > 0) {
+    const isNoiseEvent =
+      event.explicitTaskIds.length === 0 && isEntertainmentNoiseText(event.searchText)
+
+    if (!isNoiseEvent && event.searchText.length > 0) {
       textParts.push(event.searchText)
     }
   }
@@ -231,6 +228,90 @@ function buildWorkBlock(
     contextKeys,
     combinedText: textParts.join(' '),
   }
+}
+
+function isWeekendDateKey(dateKey: string): boolean {
+  const parsed = new Date(`${dateKey}T12:00:00.000Z`)
+  const weekday = parsed.getUTCDay()
+
+  return weekday === 0 || weekday === 6
+}
+
+function hasWorkedPunchMarks(punchDay: PunchDayLike | null): boolean {
+  if (punchDay === null) {
+    return false
+  }
+
+  return punchDay.marks.length > 0
+}
+
+function hasLateNightPunchCoverage(
+  block: WorkSessionBlock,
+  punchDay: PunchDayLike | null,
+): boolean {
+  if (punchDay === null) {
+    return false
+  }
+
+  for (const mark of punchDay.marks) {
+    const markMs = Date.parse(mark.timestamp)
+
+    if (Number.isNaN(markMs) || markMs > block.endedAtMs) {
+      continue
+    }
+
+    const markHour = new Date(markMs).getHours()
+
+    if (markHour >= 0 && markHour < 6) {
+      return true
+    }
+  }
+
+  return false
+}
+
+function isLateNightUnanchored(
+  block: WorkSessionBlock,
+  punchDay: PunchDayLike | null,
+): boolean {
+  if (block.explicitTaskIds.length > 0) {
+    return false
+  }
+
+  const startHour = new Date(block.startedAtMs).getHours()
+  const endHour = new Date(block.endedAtMs).getHours()
+
+  if (!(startHour >= 0 && startHour < 6 && endHour >= 0 && endHour < 6)) {
+    return false
+  }
+
+  return !hasLateNightPunchCoverage(block, punchDay)
+}
+
+function isUnworkedWeekendUnanchored(
+  block: WorkSessionBlock,
+  date: string,
+  punchDay: PunchDayLike | null,
+  existingEntries: readonly TimeEntryRecordDTO[],
+  hasManualEntriesOnDate?: boolean,
+): boolean {
+  if (!isWeekendDateKey(date)) {
+    return false
+  }
+
+  if (block.explicitTaskIds.length > 0) {
+    return false
+  }
+
+  if (hasWorkedPunchMarks(punchDay)) {
+    return false
+  }
+
+  if (hasManualEntriesOnDate === true) {
+    return false
+  }
+
+  return !existingEntries.some((entry) => entry.status !== 'suggestion')
 }
 
 export function sessionizeTimeline(input: SessionizeInput): WorkSessionBlock[] {
@@ -260,10 +341,6 @@ export function sessionizeTimeline(input: SessionizeInput): WorkSessionBlock[] {
   let groupExplicitIds: string[] = []
 
   const flushGroup = (): void => {
-    if (currentGroup.length === 0) {
-      return
-    }
-
     const freeSegments = subtractBlockedIntervals(
       { startMs: groupStartMs, endMs: groupEndMs },
       blockedIntervals,
@@ -284,9 +361,25 @@ export function sessionizeTimeline(input: SessionizeInput): WorkSessionBlock[] {
         continue
       }
 
-      blocks.push(
-        buildWorkBlock(input.workspaceId, input.date, segmentEvents, segment),
+      const block = buildWorkBlock(
+        input.workspaceId,
+        input.date,
+        segmentEvents,
+        segment,
       )
+
+      if (
+        !isLateNightUnanchored(block, input.punchDay) &&
+        !isUnworkedWeekendUnanchored(
+          block,
+          input.date,
+          input.punchDay,
+          input.existingEntries,
+          input.hasManualEntriesOnDate,
+        )
+      ) {
+        blocks.push(block)
+      }
     }
 
     currentGroup = []

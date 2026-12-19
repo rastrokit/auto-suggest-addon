@@ -1,7 +1,11 @@
 import type { CoreTask, TimeEntryRecordDTO } from '@rastrokit/sdk'
 import { describe, expect, it } from 'vitest'
 
-import { detectRecurringHabits } from './habit-detector'
+import {
+  detectRecurringHabits,
+  extractFrequentHistoryTaskIds,
+  isExpectedWorkday,
+} from './habit-detector'
 
 function makeTask(taskId: string, title: string): CoreTask {
   return {
@@ -68,5 +72,56 @@ describe('detectRecurringHabits', () => {
     const daily = habits.find((h) => h.task.taskId === '100')
     expect(daily?.reason).toBe('daily_habit')
     expect(daily?.activityId).toBe('act-meeting')
+  })
+
+  it('evaluates isExpectedWorkday, extractFrequentHistoryTaskIds, weekly habits, and edge guards', () => {
+    expect(detectRecurringHabits('2026-12-17', [], tasks)).toEqual([])
+    expect(detectRecurringHabits('2026-12-17', [makeEntry('1', '100', '2026-12-16')], [])).toEqual([])
+
+    expect(isExpectedWorkday('2026-12-19', [])).toBe(false)
+    expect(isExpectedWorkday('2026-12-17', [])).toBe(true)
+
+    const saturdayEntries: TimeEntryRecordDTO[] = [
+      makeEntry('s0', '100', '2026-12-12', 'suggestion'),
+      makeEntry('s1', '100', '2026-12-12', 'finished'),
+    ]
+    expect(isExpectedWorkday('2026-12-19', saturdayEntries)).toBe(true)
+
+    const invalidDateEntry = {
+      id: 'inv',
+      taskId: '',
+      status: 'finished',
+      createdAt: 'bad',
+    } as unknown as TimeEntryRecordDTO
+
+    const weeklyHistory: TimeEntryRecordDTO[] = [
+      invalidDateEntry,
+      { id: 'sugg', taskId: '100', status: 'suggestion', startDate: '2026-12-03T10:00:00.000Z' } as unknown as TimeEntryRecordDTO,
+      { id: 'notask', taskId: '', status: 'finished', createdAt: '2026-12-01T10:00:00.000Z' } as unknown as TimeEntryRecordDTO,
+      makeEntry('w1', '200', '2026-12-03', 'finished', 'act-a'),
+      makeEntry('w2', '200', '2026-12-10', 'finished', 'act-b'),
+      makeEntry('w3', '200', '2026-12-10', 'finished', 'act-b'),
+      makeEntry('w4', '999', '2026-12-04', 'finished'),
+      makeEntry('w5', '100', '2026-12-14', 'finished'),
+      makeEntry('w6', '100', '2026-12-15', 'finished'),
+      makeEntry('w7', '100', '2026-12-16', 'finished'),
+    ]
+
+    expect(extractFrequentHistoryTaskIds(weeklyHistory, '2026-12-17')).toEqual([
+      '200',
+      '100',
+    ])
+
+    const habits = detectRecurringHabits('2026-12-17', weeklyHistory, tasks)
+    const weekly = habits.find((h) => h.task.taskId === '200')
+    expect(weekly?.reason).toBe('weekly_habit')
+    expect(weekly?.activityId).toBe('act-b')
+
+    const insufficientDays = detectRecurringHabits(
+      '2026-12-17',
+      [makeEntry('d1', '100', '2026-12-16')],
+      tasks,
+    )
+    expect(insufficientDays).toEqual([])
   })
 })

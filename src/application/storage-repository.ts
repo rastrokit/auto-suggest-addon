@@ -149,11 +149,8 @@ function parseMemoryJson(serialized: string): AssociativeMemoryState {
     return createEmptyMemoryState()
   }
 
-  const parsed: object | string | number | boolean | null = JSON.parse(trimmed)
-
-  if (!isPlainRecord(parsed)) {
-    return createEmptyMemoryState()
-  }
+  const parsed: Record<string, object | string | number | boolean | null | undefined> =
+    JSON.parse(trimmed)
 
   const generation =
     typeof parsed.generation === 'number' && Number.isFinite(parsed.generation)
@@ -210,7 +207,7 @@ export class MemoryStorageRepository {
       return currentResult.forwardFailure()
     }
 
-    const nextGeneration = (currentResult.success.generation ?? 0) + 1
+    const nextGeneration = currentResult.success.generation + 1
 
     return this.save(workspaceId, {
       ...currentResult.success,

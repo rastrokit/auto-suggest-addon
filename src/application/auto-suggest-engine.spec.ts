@@ -1,5 +1,6 @@
 import {
   type AddonContext,
+  AppError,
   type CoreConnection,
   type CoreTask,
   Either,
@@ -155,5 +156,571 @@ describe('IssueTrackerEngine', () => {
     expect(secondRun.isSuccess()).toBe(true)
     expect(secondRun.isSuccess() && secondRun.success.createdCount).toBe(0)
     expect(createdSuggestions).toHaveLength(1)
+  })
+
+  it('produces zero false suggestions on unworked Saturday 2026-12-19 with YouTube and Rastro chat timeline', async () => {
+    const storageMap = new Map<string, string>()
+    const createdSuggestions: LocalEntryInput[] = []
+
+    const tasks: CoreTask[] = [
+      {
+        workspaceId: 'ws-sat',
+        connectionInstanceId: 'conn-1',
+        dataSourceId: 'redmine',
+        taskId: '81543',
+        title: 'ERP V2 > CUSTOMIZACAO LOCAL > PAINEL DE AGENDAMENTO | MENU HANGFIRE ILEGIVEL',
+        description: 'Falha de exibicao de pontos no Google Chrome ao abrir painel',
+        status: { id: '1', name: 'In Progress' },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+      {
+        workspaceId: 'ws-sat',
+        connectionInstanceId: 'conn-1',
+        dataSourceId: 'redmine',
+        taskId: '81073',
+        title: 'ERP V2 > CONTABILIDADE > CRIAR DASHBOARD DO MODULO',
+        projectName: 'DEMANDAS FISCAIS E CONTABEIS',
+        description: 'Hoje para bater dados de mini-grafico e index de apuracao.',
+        status: { id: '1', name: 'In Progress' },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+      {
+        workspaceId: 'ws-sat',
+        connectionInstanceId: 'conn-1',
+        dataSourceId: 'redmine',
+        taskId: '76616',
+        title: 'ERP - SUPRIMENTOS - RECEBIMENTO - REGISTRO DE ENTREGAS',
+        projectName: 'ERP ADM',
+        description: 'Leitura de pedidos e cargas por hora hoje.',
+        status: { id: '1', name: 'In Progress' },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+      {
+        workspaceId: 'ws-sat',
+        connectionInstanceId: 'conn-1',
+        dataSourceId: 'redmine',
+        taskId: '80714',
+        title: 'API | FRIGOSOFT 2.0 | COLETOR | ROMANEIO DE COMPRA | RECURSO DE PESAGEM DUPLA',
+        description: 'Fluxo de pesagem dupla com leitura de volume e pedidos.',
+        status: { id: '1', name: 'In Progress' },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    ]
+
+    const sat0010 = new Date(2026, 11, 19, 0, 10, 0).toISOString()
+    const sat0035 = new Date(2026, 11, 19, 0, 35, 0).toISOString()
+    const sat0210 = new Date(2026, 11, 19, 2, 10, 0).toISOString()
+    const sat0240 = new Date(2026, 11, 19, 2, 40, 0).toISOString()
+
+    const context = {
+      core: {
+        connections: {
+          list: async () =>
+            Either.success([
+              {
+                workspaceId: 'ws-sat',
+                connectionInstanceId: 'conn-1',
+                addonId: 'redmine',
+                connectionProfileId: 'redmine',
+                cardinality: 'multi',
+                status: 'connected',
+                identity: null,
+                capabilities: ['dataSource'],
+              },
+            ] satisfies CoreConnection[]),
+        },
+        tasks: {
+          list: async () => Either.success({ tasks, hasMore: false }),
+          get: async () => Either.failure(AppError.NotFound('TASK_NOT_FOUND')),
+          search: async () => Either.success({ tasks: [], hasMore: false }),
+        },
+        observer: {
+          getTimeline: async () =>
+            Either.success({
+              date: '2026-12-19',
+              idleIntervals: [],
+              tracks: [
+                {
+                  addonId: 'rastrokit-antigravity',
+                  addonName: 'Antigravity',
+                  totalSeconds: 1500,
+                  items: [
+                    {
+                      itemId: 'ag-1',
+                      title: 'Antigravity: aponte minhas horas no Rastro hoje, bater a carga horaria',
+                      subtitle: 'addons-manifest, metric • 5 comandos, 11 leituras • 14 pedidos',
+                      startedAt: sat0010,
+                      endedAt: sat0035,
+                      durationSeconds: 1500,
+                      availableActions: [],
+                    },
+                  ],
+                },
+                {
+                  addonId: 'rastrokit-window-watcher',
+                  addonName: 'Window Watcher',
+                  totalSeconds: 1800,
+                  items: [
+                    {
+                      itemId: 'ww-1',
+                      title: 'chrome — CHARLES FOI ROUBADO NA PESAGEM! - YouTube - Google Chrome',
+                      subtitle: 'Capturado (15 min 0s)',
+                      startedAt: sat0210,
+                      endedAt: sat0240,
+                      durationSeconds: 1800,
+                      availableActions: [],
+                    },
+                  ],
+                },
+              ],
+            }),
+        },
+        timeEntries: {
+          list: async () => Either.success([]),
+          createSuggestion: async (_ws: string, payload: LocalEntryInput) => {
+            createdSuggestions.push(payload)
+
+            return Either.success({ id: 'unexpected' } as unknown as TimeEntryRecordDTO)
+          },
+        },
+        timer: { getActiveEntry: async () => Either.success(null) },
+        punch: {
+          getDay: async () =>
+            Either.success({ date: '2026-12-19', dayStatus: 'normal', marks: [] }),
+        },
+      },
+      host: {
+        storage: {
+          get: async (_scope: unknown, key: string) =>
+            Either.success(storageMap.get(key) ?? null),
+          set: async (_scope: unknown, key: string, value: string) => {
+            storageMap.set(key, value)
+
+            return Either.success()
+          },
+        },
+      },
+    } as unknown as AddonContext
+
+    const engine = new IssueTrackerEngine(
+      context,
+      new MemoryStorageRepository(context.host.storage),
+      new NullSemanticScorer(),
+    )
+
+    const result = await engine.runForWorkspace(
+      'ws-sat',
+      DEFAULT_AUTO_SUGGEST_CONFIG,
+      '2026-12-19',
+    )
+
+    expect(result.isSuccess()).toBe(true)
+    expect(result.isSuccess() && result.success.createdCount).toBe(0)
+    expect(createdSuggestions).toHaveLength(0)
+  })
+
+  it('handles disabled config, failures, cursor skip, explicit lookup fallbacks, and score updates', async () => {
+    const taskA: CoreTask = {
+      workspaceId: 'ws-1',
+      connectionInstanceId: 'conn-1',
+      dataSourceId: 'redmine',
+      taskId: '81249',
+      title: 'Implementar cache local',
+      status: { id: '1', name: 'In Progress' },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+    }
+    const taskB: CoreTask = {
+      ...taskA,
+      taskId: '81300',
+      title: 'Correcao webhook pagamentos',
+    }
+    const taskC: CoreTask = {
+      ...taskA,
+      taskId: '81400',
+      title: 'Habito diario revisao',
+    }
+
+    const storageMap = new Map<string, string>()
+    let connectionsResult: Either<AppError, CoreConnection[]> = Either.failure(
+      AppError.Internal('CONN_FAIL'),
+    )
+    let storageFail = false
+    let entriesResult: Either<AppError, TimeEntryRecordDTO[]> = Either.success([])
+    let historyEntries: TimeEntryRecordDTO[] = []
+    let timelineResult: Either<AppError, object> = Either.success({
+      date: '2026-12-17',
+      idleIntervals: [],
+      tracks: [],
+    })
+    let tasksListResult: Either<AppError, { tasks: CoreTask[]; hasMore: boolean }> =
+      Either.success({ tasks: [taskA, taskC], hasMore: false })
+    let taskSearchResult: Either<AppError, { tasks: CoreTask[]; hasMore: boolean }> =
+      Either.success({ tasks: [taskB], hasMore: false })
+    let createSuggestionResult: Either<AppError, TimeEntryRecordDTO> = Either.failure(
+      AppError.Internal('CREATE_FAIL'),
+    )
+    let punchFail = false
+
+    const conn: CoreConnection = {
+      workspaceId: 'ws-1',
+      connectionInstanceId: 'conn-1',
+      addonId: 'redmine',
+      connectionProfileId: 'redmine',
+      cardinality: 'multi',
+      status: 'connected',
+      identity: null,
+      capabilities: ['dataSource'],
+    }
+
+    const context = {
+      core: {
+        connections: { list: async () => connectionsResult },
+        tasks: {
+          list: async () => tasksListResult,
+          get: async () => Either.failure(AppError.NotFound('MISSING')),
+          search: async () => taskSearchResult,
+        },
+        observer: { getTimeline: async () => timelineResult },
+        timeEntries: {
+          list: async (_ws: string, q: { startDate: string }) =>
+            q.startDate.startsWith('2026-12-10')
+              ? historyEntries.length > 0
+                ? Either.success(historyEntries)
+                : Either.failure(AppError.Internal('HIST_FAIL'))
+              : entriesResult,
+          createSuggestion: async () => createSuggestionResult,
+        },
+        punch: {
+          getDay: async () =>
+            punchFail
+              ? Either.failure(AppError.Internal('PUNCH_FAIL'))
+              : Either.success({ date: '2026-12-17', dayStatus: 'off_day', marks: [] }),
+        },
+      },
+      host: {
+        storage: {
+          get: async (_s: unknown, key: string) =>
+            storageFail
+              ? Either.failure(AppError.Internal('GET_FAIL'))
+              : Either.success(storageMap.get(key) ?? null),
+          set: async (_s: unknown, key: string, v: string) => {
+            storageMap.set(key, v)
+
+            return Either.success()
+          },
+        },
+      },
+    } as unknown as AddonContext
+
+    const engine = new IssueTrackerEngine(
+      context,
+      new MemoryStorageRepository(context.host.storage),
+      new NullSemanticScorer(),
+    )
+
+    // 1. Disabled config
+    const disabledRes = await engine.runForWorkspace(
+      'ws-1',
+      { ...DEFAULT_AUTO_SUGGEST_CONFIG, enabled: false },
+      '2026-12-17',
+    )
+    expect(disabledRes.isSuccess() && disabledRes.success.createdCount).toBe(0)
+
+    // 2. Connections failure
+    const connFailRes = await engine.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(connFailRes.isSuccess() && connFailRes.success.tasksCount).toBe(0)
+
+    // 3. No connected connection
+    connectionsResult = Either.success([{ ...conn, status: 'disconnected' }])
+    const noConnRes = await engine.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(noConnRes.isSuccess() && noConnRes.success.tasksCount).toBe(0)
+
+    connectionsResult = Either.success([conn])
+
+    // 4. Storage failure
+    storageFail = true
+    const stFail = await engine.runForLookbackDays('ws-1', { ...DEFAULT_AUTO_SUGGEST_CONFIG, lookbackDays: 0 })
+    expect(stFail.isFailure()).toBe(true)
+    storageFail = false
+
+    // 5. timeEntries failure
+    entriesResult = Either.failure(AppError.Internal('ENTRIES_FAIL'))
+    expect((await engine.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')).isFailure()).toBe(true)
+    entriesResult = Either.success([])
+
+    // 6. timeline failure
+    timelineResult = Either.failure(AppError.Internal('TL_FAIL'))
+    expect((await engine.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')).isFailure()).toBe(true)
+
+    // 7. off_day punch + empty tasks
+    punchFail = true
+    tasksListResult = Either.failure(AppError.Internal('TASK_LIST_FAIL'))
+    timelineResult = Either.success({ date: '2026-12-17', idleIntervals: [], tracks: [] })
+    const noTasks = await engine.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(noTasks.isSuccess() && noTasks.success.tasksCount).toBe(0)
+
+    // 8. Empty blocks on off_day
+    punchFail = false
+    tasksListResult = Either.success({ tasks: [taskA], hasMore: false })
+    const offDay = await engine.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(offDay.isSuccess() && offDay.success.createdCount).toBe(0)
+
+    // 9. createSuggestion failure propagates lastError in runForLookbackDays, search failure fallback, habit + score update
+    historyEntries = [
+      { id: 'h1', taskId: '81400', status: 'finished', startDate: '2026-12-14T10:00:00.000Z' } as unknown as TimeEntryRecordDTO,
+      { id: 'h2', taskId: '81400', status: 'finished', startDate: '2026-12-15T10:00:00.000Z' } as unknown as TimeEntryRecordDTO,
+      { id: 'h3', taskId: '81400', status: 'finished', startDate: '2026-12-16T10:00:00.000Z' } as unknown as TimeEntryRecordDTO,
+    ]
+    punchFail = true
+    tasksListResult = Either.success({ tasks: [taskA, taskC], hasMore: false })
+    timelineResult = Either.success({
+      date: '2026-12-17',
+      idleIntervals: [],
+      tracks: [
+        {
+          addonId: 'git',
+          addonName: 'Git',
+          totalSeconds: 3600,
+          items: [
+            {
+              itemId: 'i1',
+              title: 'Cache local implementar ajustes',
+              startedAt: '2026-12-17T09:00:00.000Z',
+              endedAt: '2026-12-17T09:20:00.000Z',
+              durationSeconds: 1200,
+              availableActions: [],
+            },
+            {
+              itemId: 'i2',
+              title: 'Work #81249',
+              startedAt: '2026-12-17T10:00:00.000Z',
+              endedAt: '2026-12-17T10:20:00.000Z',
+              durationSeconds: 1200,
+              availableActions: [],
+            },
+            {
+              itemId: 'i3',
+              title: 'Check #81300',
+              startedAt: '2026-12-17T11:00:00.000Z',
+              endedAt: '2026-12-17T11:20:00.000Z',
+              durationSeconds: 1200,
+              availableActions: [],
+            },
+          ],
+        },
+      ],
+    })
+    taskSearchResult = Either.failure(AppError.Internal('SEARCH_FAIL'))
+    const failCreate = await engine.runForLookbackDays('ws-1', { ...DEFAULT_AUTO_SUGGEST_CONFIG, lookbackDays: 0 })
+    expect(failCreate.isSuccess() && failCreate.success.lastError).toBe('CREATE_FAIL')
+
+    // 10. Direct tasks.get hit, tasks.search hit, cursor skip, and default date runForWorkspace
+    let createdCount = 0
+    createSuggestionResult = Either.success({
+      id: 'ok-1',
+      taskId: '81249',
+      status: 'suggestion',
+    } as unknown as TimeEntryRecordDTO)
+
+    const engineWithDirect = new IssueTrackerEngine(
+      {
+        ...context,
+        core: {
+          ...context.core,
+          tasks: {
+            list: async () => Either.success({ tasks: [], hasMore: false }),
+            get: async (req: { taskId: string }) =>
+              req.taskId === '81249'
+                ? Either.success(taskA)
+                : Either.failure(AppError.NotFound('NOPE')),
+            search: async (req: { search?: string }) =>
+              Either.success({
+                tasks: req.search === '81300' ? [taskB] : [],
+                hasMore: false,
+              }),
+          },
+          timeEntries: {
+            list: async (_ws: string, q: { startDate: string }) =>
+              q.startDate.startsWith('2026-12-10')
+                ? Either.success([])
+                : Either.success([
+                    {
+                      id: 'existing-1',
+                      taskId: '81300',
+                      status: 'finished',
+                    } as unknown as TimeEntryRecordDTO,
+                  ]),
+            createSuggestion: async () => {
+              createdCount += 1
+
+              return createSuggestionResult
+            },
+          },
+          observer: {
+            getTimeline: async () =>
+              Either.success({
+                date: '2026-12-17',
+                idleIntervals: [],
+                tracks: [
+                  {
+                    addonId: 'git',
+                    addonName: 'Git',
+                    totalSeconds: 3600,
+                    items: [
+                      {
+                        itemId: 'i1',
+                        title: 'Implementar cache #81249',
+                        startedAt: '2026-12-17T09:00:00.000Z',
+                        endedAt: '2026-12-17T09:20:00.000Z',
+                        durationSeconds: 1200,
+                        availableActions: [],
+                      },
+                      {
+                        itemId: 'i2',
+                        title: 'Other #81300',
+                        startedAt: '2026-12-17T10:00:00.000Z',
+                        endedAt: '2026-12-17T10:20:00.000Z',
+                        durationSeconds: 1200,
+                        availableActions: [],
+                      },
+                    ],
+                  },
+                ],
+              }),
+          },
+          punch: { getDay: async () => Either.success(null) },
+        },
+      } as unknown as AddonContext,
+      new MemoryStorageRepository(context.host.storage),
+      new NullSemanticScorer(),
+    )
+
+    const rDirect = await engineWithDirect.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(rDirect.isSuccess() && rDirect.success.createdCount).toBe(1)
+    expect(createdCount).toBe(1)
+
+    // Cursor skips re-processing when maxSignalAtMs <= lastProcessedForDate
+    const rCursorSkip = await engineWithDirect.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(rCursorSkip.isSuccess() && rCursorSkip.success.evaluatedBlocks).toBe(0)
+
+    // Run with default referenceDate
+    const rDefaultDate = await engineWithDirect.runForWorkspace('ws-1', DEFAULT_AUTO_SUGGEST_CONFIG)
+    expect(rDefaultDate.isSuccess()).toBe(true)
+
+    // Habit deduplication when matched block already covers habit task + dismissed issueKey skip
+    const habitStorageMap = new Map<string, string>()
+    habitStorageMap.set(
+      'auto-suggest:v1:memory',
+      JSON.stringify({
+        generation: 0,
+        lastProcessedByDate: {},
+        contextWeights: {},
+        publishedSuggestions: [
+          {
+            entryId: 'pending-sug-1',
+            commandId: 'cmd-pending-1',
+            issueKey: 'ws-dup:2026-12-17:81300',
+            workspaceId: 'ws-dup',
+            date: '2026-12-17',
+            taskId: '81300',
+            contextKeys: ['habit:daily_habit'],
+            createdAt: '2026-12-17T08:00:00.000Z',
+          },
+        ],
+        dismissedIssueKeys: ['ws-dup:2026-12-17:81249'],
+      }),
+    )
+
+    const habitEngine = new IssueTrackerEngine(
+      {
+        ...context,
+        core: {
+          ...context.core,
+          tasks: {
+            list: async () => Either.success({ tasks: [taskA, taskB], hasMore: false }),
+            get: async () => Either.failure(AppError.NotFound('NOPE')),
+            search: async () => Either.success({ tasks: [], hasMore: false }),
+          },
+          timeEntries: {
+            list: async (_ws: string, q: { startDate: string }) =>
+              q.startDate.startsWith('2026-12-10')
+                ? Either.success([
+                    { id: 'ha1', taskId: '81249', status: 'finished', startDate: '2026-12-14T10:00:00.000Z' },
+                    { id: 'ha2', taskId: '81249', status: 'finished', startDate: '2026-12-15T10:00:00.000Z' },
+                    { id: 'ha3', taskId: '81249', status: 'finished', startDate: '2026-12-16T10:00:00.000Z' },
+                    { id: 'hb1', taskId: '81300', status: 'finished', startDate: '2026-12-14T11:00:00.000Z' },
+                    { id: 'hb2', taskId: '81300', status: 'finished', startDate: '2026-12-15T11:00:00.000Z' },
+                    { id: 'hb3', taskId: '81300', status: 'finished', startDate: '2026-12-16T11:00:00.000Z' },
+                  ] as unknown as TimeEntryRecordDTO[])
+                : Either.success([
+                    {
+                      id: 'pending-sug-1',
+                      taskId: '81300',
+                      status: 'suggestion',
+                    } as unknown as TimeEntryRecordDTO,
+                  ]),
+            createSuggestion: async () => createSuggestionResult,
+          },
+          observer: {
+            getTimeline: async () =>
+              Either.success({
+                date: '2026-12-17',
+                idleIntervals: [],
+                tracks: [
+                  {
+                    addonId: 'git',
+                    addonName: 'Git',
+                    totalSeconds: 1800,
+                    items: [
+                      {
+                        itemId: 'd1',
+                        title: 'Cache #81249',
+                        startedAt: '2026-12-17T09:00:00.000Z',
+                        endedAt: '2026-12-17T09:20:00.000Z',
+                        durationSeconds: 1200,
+                        availableActions: [],
+                      },
+                    ],
+                  },
+                ],
+              }),
+          },
+          punch: { getDay: async () => Either.success(null) },
+        },
+        host: {
+          storage: {
+            get: async (_s: unknown, key: string) =>
+              Either.success(habitStorageMap.get(key) ?? null),
+            set: async (_s: unknown, key: string, v: string) => {
+              habitStorageMap.set(key, v)
+
+              return Either.success()
+            },
+          },
+        },
+      } as unknown as AddonContext,
+      new MemoryStorageRepository({
+        get: async (scope: unknown, key: string) => {
+          void scope
+
+          return Either.success(habitStorageMap.get(key) ?? null)
+        },
+        set: async (scope: unknown, key: string, value: string) => {
+          void scope
+          habitStorageMap.set(key, value)
+
+          return Either.success()
+        },
+      } as unknown as AddonContext['host']['storage']),
+      new NullSemanticScorer(),
+    )
+
+    const rHabit = await habitEngine.runForWorkspace('ws-dup', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
+    expect(rHabit.isSuccess() && rHabit.success.createdCount).toBe(0)
   })
 })

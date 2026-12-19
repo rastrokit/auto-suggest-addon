@@ -1,6 +1,7 @@
 import type { CoreTask } from '@rastrokit/sdk'
 import MiniSearch from 'minisearch'
 
+import { isEntertainmentNoiseText } from './noise-filter'
 import type { ISemanticScorer } from './semantic-scorer'
 import type {
   AssociativeMemoryState,
@@ -15,6 +16,10 @@ interface IndexedTaskDocument {
   readonly taskId: string
   readonly title: string
   readonly projectName: string
+}
+
+interface IndexedDescriptionDocument {
+  readonly id: string
   readonly description: string
 }
 
@@ -24,61 +29,94 @@ const SEMANTIC_WEIGHT_MULTIPLIER = 10.0
 const MIN_SEMANTIC_SIMILARITY = 0.35
 const HIGH_LEXICAL_THRESHOLD = 4.0
 const CONTINUITY_BONUS = 1.25
-const NOISE_TITLE_PATTERNS = [
-  /youtube/i,
-  /netflix/i,
-  /spotify/i,
-  /twitch/i,
-  /prime video/i,
-  /whatsapp/i,
-]
-
-function isPureNoiseText(text: string): boolean {
-  const trimmed = text.trim()
-
-  if (trimmed.length === 0) {
-    return true
-  }
-
-  return NOISE_TITLE_PATTERNS.some((pattern) => pattern.test(trimmed))
-}
 
 const STOP_WORDS = new Set([
   'a', 'ao', 'aos', 'as', 'com', 'como', 'da', 'das', 'de', 'do', 'dos',
   'e', 'em', 'na', 'nas', 'no', 'nos', 'o', 'os', 'ou', 'para', 'por',
   'que', 'se', 'sem', 'sob', 'sobre', 'um', 'uma', 'uns', 'umas',
+  'foi', 'ser', 'sao', 'são', 'tem', 'ter', 'nao', 'não', 'sim', 'mas',
+  'esta', 'está', 'estao', 'estão', 'era', 'pode', 'podem', 'fazer', 'faz',
+  'feito', 'usar', 'usa', 'ver', 'hoje', 'ontem', 'agora', 'antes', 'depois',
+  'aqui', 'ali', 'mais', 'menos', 'muito', 'muita', 'muitos', 'muitas',
+  'tudo', 'todo', 'toda', 'todos', 'todas', 'cada', 'outro', 'outra',
+  'outros', 'outras', 'este', 'esse', 'essa', 'isso', 'isto', 'aquele',
+  'aquela', 'meu', 'minha', 'meus', 'minhas', 'seu', 'sua', 'seus', 'suas',
+  'nosso', 'nossa', 'nossos', 'nossas', 'hora', 'horas', 'min', 'mins',
+  'seg', 'segs', 'chrome', 'google', 'edge', 'firefox', 'opera', 'brave',
+  'safari', 'electron', 'browser', 'window', 'untitled', 'localhost',
   'and', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or',
-  'the', 'to', 'with',
+  'the', 'to', 'with', 'that', 'this', 'they', 'them', 'when', 'then',
+  'what', 'which', 'where', 'here', 'there', 'not', 'are', 'was', 'were',
+  'been', 'have', 'has', 'had', 'will', 'would', 'could', 'should', 'can',
+  'may', 'must', 'just', 'more', 'only', 'also', 'some', 'all', 'any',
+  'each', 'new',
 ])
 
 function tokenizeMeaningfulTerms(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[^\p{L}\p{N}_#-]+/u)
-    .filter((token) => token.length >= 3 && !STOP_WORDS.has(token))
+    .filter(
+      (token) =>
+        token.length >= 3 &&
+        !/^\d+$/.test(token) &&
+        !STOP_WORDS.has(token),
+    )
+}
+
+function countMatchedTerms(
+  match: Readonly<Record<string, readonly string[]>>,
+): number {
+  return Object.keys(match).length
+}
+
+function hasTitleOrTaskIdMatch(
+  match: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  for (const fields of Object.values(match)) {
+    if (fields.includes('title') || fields.includes('taskId')) {
+      return true
+    }
+  }
+
+  return false
 }
 
 export class LocalTaskMatcher {
   private readonly tasksById = new Map<string, CoreTask>()
   private readonly tasksList: CoreTask[] = []
   private readonly searchIndex: MiniSearch<IndexedTaskDocument>
+  private readonly descriptionIndex: MiniSearch<IndexedDescriptionDocument>
   private readonly semanticScorer: ISemanticScorer
 
   constructor(tasks: readonly CoreTask[], semanticScorer: ISemanticScorer) {
     this.semanticScorer = semanticScorer
     this.searchIndex = new MiniSearch<IndexedTaskDocument>({
-      fields: ['taskId', 'title', 'projectName', 'description'],
+      fields: ['taskId', 'title', 'projectName'],
       storeFields: ['id'],
       tokenize: tokenizeMeaningfulTerms,
       searchOptions: {
-        boost: { taskId: 4, title: 3, projectName: 2, description: 1 },
-        fuzzy: 0.2,
-        prefix: true,
+        boost: { taskId: 4, title: 3, projectName: 1.5 },
+        fuzzy: (term) => (term.length >= 5 ? 0.2 : false),
+        prefix: (term) => term.length >= 5,
+        tokenize: tokenizeMeaningfulTerms,
+      },
+    })
+
+    this.descriptionIndex = new MiniSearch<IndexedDescriptionDocument>({
+      fields: ['description'],
+      storeFields: ['id'],
+      tokenize: tokenizeMeaningfulTerms,
+      searchOptions: {
+        boost: { description: 0.5 },
+        fuzzy: (term) => (term.length >= 5 ? 0.2 : false),
+        prefix: false,
         tokenize: tokenizeMeaningfulTerms,
       },
     })
 
     const docs: IndexedTaskDocument[] = []
+    const descDocs: IndexedDescriptionDocument[] = []
 
     for (const task of tasks) {
       if (this.tasksById.has(task.taskId)) {
@@ -92,12 +130,16 @@ export class LocalTaskMatcher {
         taskId: task.taskId,
         title: task.title,
         projectName: task.projectName !== undefined ? task.projectName : '',
+      })
+      descDocs.push({
+        id: task.taskId,
         description: task.description !== undefined ? task.description : '',
       })
     }
 
     if (docs.length > 0) {
       this.searchIndex.addAll(docs)
+      this.descriptionIndex.addAll(descDocs)
     }
   }
 
@@ -123,22 +165,33 @@ export class LocalTaskMatcher {
       }
     }
 
-    const candidateScores = new Map<string, { score: number; reason: MatchReason }>()
+    if (isEntertainmentNoiseText(block.combinedText)) {
+      return null
+    }
 
-    const addScore = (taskId: string, delta: number, reason: MatchReason): void => {
-      const existing = candidateScores.get(taskId)
+    const candidateScores = new Map<
+      string,
+      { task: CoreTask; score: number; reason: MatchReason }
+    >()
+
+    const addScore = (task: CoreTask, delta: number, reason: MatchReason): void => {
+      const existing = candidateScores.get(task.taskId)
 
       if (existing === undefined) {
-        candidateScores.set(taskId, { score: delta, reason })
+        candidateScores.set(task.taskId, { task, score: delta, reason })
         return
       }
 
       const nextScore = existing.score + delta
       const nextReason = delta > existing.score ? reason : existing.reason
-      candidateScores.set(taskId, { score: nextScore, reason: nextReason })
+      candidateScores.set(task.taskId, { task, score: nextScore, reason: nextReason })
     }
 
     for (const contextKey of block.contextKeys) {
+      if (contextKey.startsWith('addon:')) {
+        continue
+      }
+
       const taskWeights = memory.contextWeights[contextKey]
 
       if (taskWeights === undefined) {
@@ -146,25 +199,48 @@ export class LocalTaskMatcher {
       }
 
       for (const [taskId, weight] of Object.entries(taskWeights)) {
-        if (!this.tasksById.has(taskId) || weight <= 0) {
+        const weightedTask = this.tasksById.get(taskId)
+
+        if (weightedTask === undefined || weight <= 0) {
           continue
         }
 
-        addScore(taskId, weight * MEMORY_WEIGHT_MULTIPLIER, 'learned_memory')
+        addScore(weightedTask, weight * MEMORY_WEIGHT_MULTIPLIER, 'learned_memory')
       }
     }
 
     if (block.combinedText.trim().length > 0) {
       const results = this.searchIndex.search(block.combinedText)
+      const qualifiedHeaderTasks = new Map<string, CoreTask>()
 
       for (const result of results.slice(0, 10)) {
-        const taskId = String(result.id)
+        const headerTermsCount = countMatchedTerms(result.match)
 
-        if (!this.tasksById.has(taskId)) {
+        if (headerTermsCount < 2 || !hasTitleOrTaskIdMatch(result.match)) {
           continue
         }
 
-        addScore(taskId, result.score, 'bm25_fuzzy')
+        const taskId = String(result.id)
+        const matchedHeaderTask = this.tasksById.get(taskId)
+
+        if (matchedHeaderTask !== undefined) {
+          qualifiedHeaderTasks.set(taskId, matchedHeaderTask)
+          addScore(matchedHeaderTask, result.score, 'bm25_fuzzy')
+        }
+      }
+
+      if (qualifiedHeaderTasks.size > 0) {
+        const descResults = this.descriptionIndex.search(block.combinedText)
+
+        for (const descResult of descResults) {
+          const qualifiedTask = qualifiedHeaderTasks.get(String(descResult.id))
+
+          if (qualifiedTask === undefined) {
+            continue
+          }
+
+          addScore(qualifiedTask, Math.min(descResult.score, 2.0), 'bm25_fuzzy')
+        }
       }
 
       let currentTopScore = 0
@@ -175,19 +251,21 @@ export class LocalTaskMatcher {
         }
       }
 
-      if (currentTopScore < HIGH_LEXICAL_THRESHOLD && !isPureNoiseText(block.combinedText)) {
+      if (currentTopScore < HIGH_LEXICAL_THRESHOLD) {
         const semanticResults = await this.semanticScorer.scoreText(
           block.combinedText,
           this.tasksList,
         )
 
         for (const semantic of semanticResults) {
-          if (semantic.similarity < MIN_SEMANTIC_SIMILARITY) {
+          const semanticTask = this.tasksById.get(semantic.taskId)
+
+          if (semanticTask === undefined || semantic.similarity < MIN_SEMANTIC_SIMILARITY) {
             continue
           }
 
           addScore(
-            semantic.taskId,
+            semanticTask,
             semantic.similarity * SEMANTIC_WEIGHT_MULTIPLIER,
             'semantic_embedding',
           )
@@ -195,53 +273,35 @@ export class LocalTaskMatcher {
       }
     }
 
+    const previousTask =
+      previousMatchedTaskId !== null
+        ? this.tasksById.get(previousMatchedTaskId)
+        : undefined
+
     if (
-      previousMatchedTaskId !== null &&
-      this.tasksById.has(previousMatchedTaskId) &&
+      previousTask !== undefined &&
       candidateScores.size > 0 &&
-      !isPureNoiseText(block.combinedText)
+      block.combinedText.trim().length > 0
     ) {
-      addScore(previousMatchedTaskId, CONTINUITY_BONUS, 'continuity')
+      addScore(previousTask, CONTINUITY_BONUS, 'continuity')
     }
 
-    let bestTaskId: string | null = null
-    let bestScore = 0
-    let bestReason: MatchReason = 'bm25_fuzzy'
-    let hasSemanticOrLexicalSignal = false
+    let bestCandidate: TaskMatchCandidate | null = null
 
-    for (const [taskId, entry] of candidateScores.entries()) {
-      if (entry.reason !== 'continuity') {
-        hasSemanticOrLexicalSignal = true
-      }
-
-      if (entry.score > bestScore) {
-        bestTaskId = taskId
-        bestScore = entry.score
-        bestReason = entry.reason
+    for (const entry of candidateScores.values()) {
+      if (bestCandidate === null || entry.score > bestCandidate.score) {
+        bestCandidate = {
+          task: entry.task,
+          score: entry.score,
+          reason: entry.reason,
+        }
       }
     }
 
-    if (
-      !hasSemanticOrLexicalSignal &&
-      isPureNoiseText(block.combinedText)
-    ) {
+    if (bestCandidate === null || bestCandidate.score < config.minConfidenceScore) {
       return null
     }
 
-    if (bestTaskId === null || bestScore < config.minConfidenceScore) {
-      return null
-    }
-
-    const matchedTask = this.tasksById.get(bestTaskId)
-
-    if (matchedTask === undefined) {
-      return null
-    }
-
-    return {
-      task: matchedTask,
-      score: bestScore,
-      reason: bestReason,
-    }
+    return bestCandidate
   }
 }

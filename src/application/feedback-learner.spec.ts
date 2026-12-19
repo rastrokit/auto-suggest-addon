@@ -64,4 +64,73 @@ describe('reconcileFeedback', () => {
     expect(next.dismissedIssueKeys).toContain('ws-1:2026-12-17:81249')
     expect(next.contextWeights['repo:metric']['81249']).toBe(0.5)
   })
+
+  it('keeps pending suggestions, reinforces user-reassigned tasks, and caps dismissed history', () => {
+    const manyDismissed = Array.from({ length: 500 }, (_, i) => `old-key-${i}`)
+    const state = {
+      ...createEmptyMemoryState(),
+      contextWeights: {
+        'repo:metric': { '81249': 0.2 },
+      },
+      dismissedIssueKeys: manyDismissed,
+      publishedSuggestions: [
+        {
+          entryId: 'sug-pending',
+          commandId: 'cmd-p',
+          issueKey: 'ws-1:2026-12-17:900',
+          workspaceId: 'ws-1',
+          date: '2026-12-17',
+          taskId: '900',
+          contextKeys: ['repo:metric'],
+          createdAt: '2026-12-17T10:00:00.000Z',
+        },
+        {
+          entryId: 'sug-reassigned',
+          commandId: 'cmd-r',
+          issueKey: 'ws-1:2026-12-17:81249',
+          workspaceId: 'ws-1',
+          date: '2026-12-17',
+          taskId: '81249',
+          contextKeys: ['repo:metric', 'branch:feat'],
+          createdAt: '2026-12-17T10:00:00.000Z',
+        },
+        {
+          entryId: 'sug-no-task-accepted',
+          commandId: 'cmd-n',
+          issueKey: 'ws-1:2026-12-17:901',
+          workspaceId: 'ws-1',
+          date: '2026-12-17',
+          taskId: '901',
+          contextKeys: ['repo:other'],
+          createdAt: '2026-12-17T10:00:00.000Z',
+        },
+        {
+          entryId: 'sug-dismissed-missing-weight',
+          commandId: 'cmd-d',
+          issueKey: 'ws-1:2026-12-17:902',
+          workspaceId: 'ws-1',
+          date: '2026-12-17',
+          taskId: '902',
+          contextKeys: ['repo:unseen'],
+          createdAt: '2026-12-17T10:00:00.000Z',
+        },
+      ],
+    }
+
+    const entries = [
+      { id: 'sug-pending', status: 'suggestion' } as unknown as TimeEntryRecordDTO,
+      { id: 'sug-reassigned', status: 'finished', taskId: '99999' } as unknown as TimeEntryRecordDTO,
+      { id: 'sug-no-task-accepted', status: 'finished', taskId: '' } as unknown as TimeEntryRecordDTO,
+    ]
+
+    const next = reconcileFeedback(state, entries)
+
+    expect(next.publishedSuggestions).toHaveLength(1)
+    expect(next.publishedSuggestions[0].entryId).toBe('sug-pending')
+    expect(next.contextWeights['repo:metric']['99999']).toBe(1)
+    expect(next.contextWeights['repo:metric']['81249']).toBeUndefined()
+    expect(next.contextWeights['repo:other']['901']).toBe(1)
+    expect(next.dismissedIssueKeys).toHaveLength(500)
+    expect(next.dismissedIssueKeys).toContain('ws-1:2026-12-17:902')
+  })
 })
