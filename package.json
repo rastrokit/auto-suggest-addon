@@ -1,6 +1,6 @@
 {
   "name": "@rastrokit/issue-tracker-addon",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Addon local e offline que identifica issues unicas trabalhadas na timeline do Observar e entrega sugestoes sem duplicatas.",
   "author": "Rastro <no-reply@rastrokit.dev>",
