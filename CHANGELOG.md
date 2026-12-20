@@ -1,5 +1,11 @@
 # @rastrokit/issue-tracker-addon
 
+## 0.1.3
+
+### Patch Changes
+
+- 4a48e34: Enforce punch quota closure, scope feedback reconciliation by target date, advance empty-day cursors, filter ephemeral explicit task ID mentions, harden BM25 against repeated generic terms, and scope background triggers to the active or single workspace.
+
 ## 0.1.2
 
 ### Patch Changes
