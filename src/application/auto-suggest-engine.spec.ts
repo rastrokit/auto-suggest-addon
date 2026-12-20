@@ -723,4 +723,239 @@ describe('IssueTrackerEngine', () => {
     const rHabit = await habitEngine.runForWorkspace('ws-dup', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-17')
     expect(rHabit.isSuccess() && rHabit.success.createdCount).toBe(0)
   })
+
+  it('skips creating suggestions when punchDay worked quota is already covered, without imposing an 8h cap when punchDay is null', async () => {
+    const makeClosedDayEngine = (punchDayValue: {
+      readonly dayStatus: string
+      readonly workedSeconds: number
+      readonly expectedWorkSeconds: number
+      readonly marks: readonly { readonly timestamp: string; readonly kind: string }[]
+    } | null) => {
+      const storageMap = new Map<string, string>()
+      const created: LocalEntryInput[] = []
+      const taskExplicit: CoreTask = {
+        workspaceId: 'ws-closed',
+        connectionInstanceId: 'conn-1',
+        dataSourceId: 'tracker',
+        taskId: '81249',
+        title: 'Implementar cache local',
+        status: { id: '1', name: 'In Progress' },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      }
+      const taskOther: CoreTask = {
+        workspaceId: 'ws-closed',
+        connectionInstanceId: 'conn-1',
+        dataSourceId: 'tracker',
+        taskId: '81300',
+        title: 'Outra demanda do dia',
+        status: { id: '1', name: 'In Progress' },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      }
+
+      const ctx = {
+        core: {
+          connections: {
+            list: async () =>
+              Either.success([
+                {
+                  workspaceId: 'ws-closed',
+                  connectionInstanceId: 'conn-1',
+                  addonId: 'tracker',
+                  connectionProfileId: 'tracker',
+                  cardinality: 'multi',
+                  status: 'connected',
+                  identity: null,
+                  capabilities: ['dataSource'],
+                },
+              ]),
+          },
+          tasks: {
+            list: async () => Either.success({ tasks: [taskExplicit, taskOther], hasMore: false }),
+            get: async () => Either.success(taskExplicit),
+            search: async () => Either.success({ tasks: [], hasMore: false }),
+          },
+          observer: {
+            getTimeline: async () =>
+              Either.success({
+                date: '2026-12-18',
+                idleIntervals: [],
+                tracks: [
+                  {
+                    addonId: 'editor',
+                    addonName: 'Editor',
+                    totalSeconds: 1800,
+                    items: [
+                      {
+                        itemId: 'e1',
+                        title: 'Implementar cache #81249',
+                        startedAt: '2026-12-18T14:00:00.000Z',
+                        endedAt: '2026-12-18T14:30:00.000Z',
+                        durationSeconds: 1800,
+                        availableActions: [],
+                      },
+                    ],
+                  },
+                ],
+              }),
+          },
+          timeEntries: {
+            list: async (_ws: string, q: { startDate: string }) =>
+              q.startDate.startsWith('2026-12-11')
+                ? Either.success([])
+                : Either.success([
+                    {
+                      id: 'logged-1',
+                      taskId: '81300',
+                      timeSpentSeconds: 28800,
+                      status: 'finished',
+                      startDate: '2026-12-18T12:00:00.000Z',
+                      endDate: '2026-12-18T12:00:00.000Z',
+                      createdAt: '2026-12-18T21:00:00.000Z',
+                    } as unknown as TimeEntryRecordDTO,
+                  ]),
+            createSuggestion: async (_ws: string, payload: LocalEntryInput, op: LocalOperationIdentity) => {
+              created.push(payload)
+              return Either.success({
+                id: op.entryId,
+                taskId: payload.taskId,
+                status: 'suggestion',
+              } as unknown as TimeEntryRecordDTO)
+            },
+          },
+          timer: { getActiveEntry: async () => Either.success(null) },
+          punch: { getDay: async () => Either.success(punchDayValue) },
+        },
+        host: {
+          storage: {
+            get: async (_s: unknown, key: string) => Either.success(storageMap.get(key) ?? null),
+            set: async (_s: unknown, key: string, v: string) => {
+              storageMap.set(key, v)
+              return Either.success()
+            },
+          },
+        },
+      } as unknown as AddonContext
+
+      return {
+        engine: new IssueTrackerEngine(ctx, new MemoryStorageRepository(ctx.host.storage), new NullSemanticScorer()),
+        created,
+        storageMap,
+      }
+    }
+
+    // With punchDay worked/expected covered -> 0 suggestions
+    const withPunch = makeClosedDayEngine({
+      dayStatus: 'normal',
+      workedSeconds: 28800,
+      expectedWorkSeconds: 28800,
+      marks: [
+        { timestamp: '2026-12-18T11:00:00.000Z', kind: 'clock_in' },
+        { timestamp: '2026-12-18T20:00:00.000Z', kind: 'clock_out' },
+      ],
+    })
+    const closedRes = await withPunch.engine.runForWorkspace('ws-closed', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-18')
+    expect(closedRes.isSuccess() && closedRes.success.createdCount).toBe(0)
+    expect(withPunch.created).toHaveLength(0)
+
+    // Without punchDay (solo dev > 8h) -> still suggests uncovered task
+    const withoutPunch = makeClosedDayEngine(null)
+    const soloRes = await withoutPunch.engine.runForWorkspace('ws-closed', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-18')
+    expect(soloRes.isSuccess() && soloRes.success.createdCount).toBe(1)
+  })
+
+  it('advances lastProcessedByDate even when a day produces zero work blocks', async () => {
+    const storageMap = new Map<string, string>()
+    const satStartIso = new Date(2026, 11, 19, 10, 0, 0).toISOString()
+    const satEndIso = new Date(2026, 11, 19, 10, 30, 0).toISOString()
+    const satEndMs = Date.parse(satEndIso)
+
+    const ctx = {
+      core: {
+        connections: {
+          list: async () =>
+            Either.success([
+              {
+                workspaceId: 'ws-sat-cursor',
+                connectionInstanceId: 'conn-1',
+                addonId: 'tracker',
+                connectionProfileId: 'tracker',
+                cardinality: 'multi',
+                status: 'connected',
+                identity: null,
+                capabilities: ['dataSource'],
+              },
+            ]),
+        },
+        tasks: {
+          list: async () =>
+            Either.success({
+              tasks: [
+                {
+                  workspaceId: 'ws-sat-cursor',
+                  connectionInstanceId: 'conn-1',
+                  dataSourceId: 'tracker',
+                  taskId: '81249',
+                  title: 'Implementar cache',
+                  status: { id: '1', name: 'In Progress' },
+                  createdAt: '2026-12-01T00:00:00.000Z',
+                  updatedAt: '2026-12-19T00:00:00.000Z',
+                },
+              ],
+              hasMore: false,
+            }),
+          get: async () => Either.failure(AppError.NotFound('NO')),
+          search: async () => Either.success({ tasks: [], hasMore: false }),
+        },
+        observer: {
+          getTimeline: async () =>
+            Either.success({
+              date: '2026-12-19',
+              idleIntervals: [],
+              tracks: [
+                {
+                  addonId: 'window',
+                  addonName: 'Window',
+                  totalSeconds: 1800,
+                  items: [
+                    {
+                      itemId: 'sat-1',
+                      title: 'chrome — YouTube',
+                      startedAt: satStartIso,
+                      endedAt: satEndIso,
+                      durationSeconds: 1800,
+                      availableActions: [],
+                    },
+                  ],
+                },
+              ],
+            }),
+        },
+        timeEntries: {
+          list: async () => Either.success([]),
+          createSuggestion: async () => Either.failure(AppError.Internal('SHOULD_NOT_CREATE')),
+        },
+        timer: { getActiveEntry: async () => Either.success(null) },
+        punch: { getDay: async () => Either.success(null) },
+      },
+      host: {
+        storage: {
+          get: async (_s: unknown, key: string) => Either.success(storageMap.get(key) ?? null),
+          set: async (_s: unknown, key: string, v: string) => {
+            storageMap.set(key, v)
+            return Either.success()
+          },
+        },
+      },
+    } as unknown as AddonContext
+
+    const engine = new IssueTrackerEngine(ctx, new MemoryStorageRepository(ctx.host.storage), new NullSemanticScorer())
+    await engine.runForWorkspace('ws-sat-cursor', DEFAULT_AUTO_SUGGEST_CONFIG, '2026-12-19')
+
+    const saved = JSON.parse(storageMap.get('auto-suggest:v1:memory') ?? '{}') as {
+      lastProcessedByDate?: Record<string, number>
+    }
+    expect(saved.lastProcessedByDate?.['2026-12-19']).toBe(satEndMs)
+  })
 })

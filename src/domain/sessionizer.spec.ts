@@ -462,4 +462,71 @@ describe('sessionizeTimeline', () => {
     })
     expect(nullPunchLate).toEqual([])
   })
+
+  it('ignores ephemeral or passive 0s explicit task ID mentions while keeping sustained mentions', () => {
+    const events = [
+      makeEvent(
+        'e-tab-1',
+        'chrome — Funcionalidade #81290 - SPED',
+        '2026-12-18T14:00:00.000Z',
+        '2026-12-18T14:00:12.000Z',
+      ),
+      makeEvent(
+        'e-tab-2',
+        'chrome — Funcionalidade #81290 - SPED',
+        '2026-12-18T14:01:00.000Z',
+        '2026-12-18T14:01:10.000Z',
+      ),
+      makeEvent(
+        'e-commit-0s',
+        'repo — #81543 - Corrige menu Hangfire',
+        '2026-12-18T14:02:00.000Z',
+        '2026-12-18T14:02:00.000Z',
+      ),
+      makeEvent(
+        'e-editor',
+        'VS Code — speds-core.ts',
+        '2026-12-18T14:02:05.000Z',
+        '2026-12-18T14:15:00.000Z',
+      ),
+    ]
+
+    const blocks = sessionizeTimeline({
+      workspaceId: 'ws-1',
+      date: '2026-12-18',
+      events,
+      idleIntervals: [],
+      existingEntries: [],
+      activeTimer: null,
+      punchDay: null,
+      config: DEFAULT_AUTO_SUGGEST_CONFIG,
+    })
+
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0].explicitTaskIds).toEqual([])
+    expect(blocks[0].combinedText).toContain('speds-core.ts')
+    expect(blocks[0].combinedText).not.toContain('Hangfire')
+    expect(blocks[0].combinedText).not.toContain('81290')
+
+    const sustainedBlocks = sessionizeTimeline({
+      workspaceId: 'ws-1',
+      date: '2026-12-18',
+      events: [
+        makeEvent(
+          'e-real-1',
+          'chrome — Merge request #76597',
+          '2026-12-18T15:00:00.000Z',
+          '2026-12-18T15:05:00.000Z',
+        ),
+      ],
+      idleIntervals: [],
+      existingEntries: [],
+      activeTimer: null,
+      punchDay: null,
+      config: DEFAULT_AUTO_SUGGEST_CONFIG,
+    })
+
+    expect(sustainedBlocks).toHaveLength(1)
+    expect(sustainedBlocks[0].explicitTaskIds).toEqual(['76597'])
+  })
 })

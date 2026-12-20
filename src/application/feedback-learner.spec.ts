@@ -32,7 +32,7 @@ describe('reconcileFeedback', () => {
       updatedAt: '2026-12-17T10:05:00.000Z',
     } as unknown as TimeEntryRecordDTO
 
-    const next = reconcileFeedback(state, [acceptedEntry])
+    const next = reconcileFeedback(state, [acceptedEntry], '2026-12-17')
 
     expect(next.publishedSuggestions).toHaveLength(0)
     expect(next.contextWeights['repo:metric']['81249']).toBe(1)
@@ -58,7 +58,7 @@ describe('reconcileFeedback', () => {
       ],
     }
 
-    const next = reconcileFeedback(state, [])
+    const next = reconcileFeedback(state, [], '2026-12-17')
 
     expect(next.publishedSuggestions).toHaveLength(0)
     expect(next.dismissedIssueKeys).toContain('ws-1:2026-12-17:81249')
@@ -123,7 +123,7 @@ describe('reconcileFeedback', () => {
       { id: 'sug-no-task-accepted', status: 'finished', taskId: '' } as unknown as TimeEntryRecordDTO,
     ]
 
-    const next = reconcileFeedback(state, entries)
+    const next = reconcileFeedback(state, entries, '2026-12-17')
 
     expect(next.publishedSuggestions).toHaveLength(1)
     expect(next.publishedSuggestions[0].entryId).toBe('sug-pending')
@@ -132,5 +132,43 @@ describe('reconcileFeedback', () => {
     expect(next.contextWeights['repo:other']['901']).toBe(1)
     expect(next.dismissedIssueKeys).toHaveLength(500)
     expect(next.dismissedIssueKeys).toContain('ws-1:2026-12-17:902')
+  })
+
+  it('ignores published suggestions from other dates when reconciling a specific target date', () => {
+    const state = {
+      ...createEmptyMemoryState(),
+      contextWeights: {
+        'repo:metric': { '81419': 2 },
+      },
+      publishedSuggestions: [
+        {
+          entryId: 'sug-today',
+          commandId: 'cmd-today',
+          issueKey: 'ws-1:2026-12-19:81419',
+          workspaceId: 'ws-1',
+          date: '2026-12-19',
+          taskId: '81419',
+          contextKeys: ['repo:metric'],
+          createdAt: '2026-12-19T10:00:00.000Z',
+        },
+        {
+          entryId: 'sug-yesterday-deleted',
+          commandId: 'cmd-yest',
+          issueKey: 'ws-1:2026-12-18:76597',
+          workspaceId: 'ws-1',
+          date: '2026-12-18',
+          taskId: '76597',
+          contextKeys: ['repo:metric'],
+          createdAt: '2026-12-18T10:00:00.000Z',
+        },
+      ],
+    }
+
+    const next = reconcileFeedback(state, [], '2026-12-18')
+
+    expect(next.dismissedIssueKeys).toEqual(['ws-1:2026-12-18:76597'])
+    expect(next.publishedSuggestions).toHaveLength(1)
+    expect(next.publishedSuggestions[0].entryId).toBe('sug-today')
+    expect(next.contextWeights['repo:metric']['81419']).toBe(2)
   })
 })

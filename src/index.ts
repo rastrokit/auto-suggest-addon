@@ -144,6 +144,7 @@ export class IssueTrackerAddon implements IAddon {
   private engine: IssueTrackerEngine | null = null
   private semanticScorer: ISemanticScorer = new NullSemanticScorer()
   private config: AutoSuggestConfig = DEFAULT_AUTO_SUGGEST_CONFIG
+  private activeWorkspaceId: string | null = null
   private readonly runningWorkspaces = new Set<string>()
 
   async activate(context: AddonContext): Promise<void> {
@@ -245,21 +246,39 @@ export class IssueTrackerAddon implements IAddon {
       },
     )
 
-    const unsubTimerStop = context.host.events.on('timer:stop', async () => {
-      await this.triggerAllWorkspaces()
-    })
+    const unsubTimerStop = context.host.events.on(
+      'timer:stop',
+      async (payload) => {
+        if (payload?.workspaceId) {
+          this.activeWorkspaceId = payload.workspaceId
+          await this.triggerForWorkspace(payload.workspaceId)
+          return
+        }
+
+        await this.triggerActiveOrSingleWorkspace()
+      },
+    )
 
     const unsubIdle = context.host.events.on('system:idle', async () => {
-      await this.triggerAllWorkspaces()
+      await this.triggerActiveOrSingleWorkspace()
     })
 
     const unsubActive = context.host.events.on('system:active', async () => {
-      await this.triggerAllWorkspaces()
+      await this.triggerActiveOrSingleWorkspace()
     })
 
-    const unsubWorkspace = context.host.events.on('workspace:changed', async () => {
-      await this.triggerAllWorkspaces()
-    })
+    const unsubWorkspace = context.host.events.on(
+      'workspace:changed',
+      async (payload) => {
+        if (payload?.currentWorkspaceId) {
+          this.activeWorkspaceId = payload.currentWorkspaceId
+          await this.triggerForWorkspace(payload.currentWorkspaceId)
+          return
+        }
+
+        await this.triggerActiveOrSingleWorkspace()
+      },
+    )
 
     this.cleanups.push(
       unsubTimerStop,
@@ -270,7 +289,7 @@ export class IssueTrackerAddon implements IAddon {
       () => context.contributions.commands.unregister(CLEAR_DISMISSED_COMMAND_ID),
     )
 
-    await this.triggerAllWorkspaces()
+    await this.triggerActiveOrSingleWorkspace()
   }
 
   async deactivate(): Promise<void> {
@@ -280,8 +299,38 @@ export class IssueTrackerAddon implements IAddon {
 
     this.cleanups = []
     this.runningWorkspaces.clear()
+    this.activeWorkspaceId = null
     this.engine = null
     this.activeContext = null
+  }
+
+  private async triggerActiveOrSingleWorkspace(): Promise<
+    Array<IssueTrackerRunSummary | { workspaceId: string; error: string }>
+  > {
+    if (this.activeContext === null) {
+      return [{ workspaceId: 'none', error: 'NO_ACTIVE_CONTEXT' }]
+    }
+
+    if (this.activeWorkspaceId !== null) {
+      return [await this.triggerForWorkspace(this.activeWorkspaceId)]
+    }
+
+    const workspacesResult = await this.activeContext.core.workspaces.list()
+
+    if (workspacesResult.isFailure()) {
+      return [{ workspaceId: 'list', error: workspacesResult.failure.messageKey }]
+    }
+
+    if (workspacesResult.success.length !== 1) {
+      return []
+    }
+
+    for (const workspace of workspacesResult.success) {
+      this.activeWorkspaceId = workspace.id
+      return [await this.triggerForWorkspace(workspace.id)]
+    }
+
+    return []
   }
 
   async triggerAllWorkspaces(): Promise<

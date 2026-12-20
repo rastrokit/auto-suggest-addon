@@ -19,11 +19,16 @@ export interface IdleIntervalLike {
 
 export interface PunchDayLike {
   readonly dayStatus?: string
+  readonly workedSeconds?: number
+  readonly expectedWorkSeconds?: number
+  readonly reportedWorkedSeconds?: number
   readonly marks: readonly {
     readonly timestamp: string
     readonly kind: string
   }[]
 }
+
+const MIN_EXPLICIT_ID_EVIDENCE_SECONDS = 30
 
 export interface SessionizeInput {
   readonly workspaceId: string
@@ -186,15 +191,14 @@ function buildWorkBlock(
   events: readonly TimelineSignalEvent[],
   segment: TimeIntervalMs,
 ): WorkSessionBlock {
-  const explicitTaskIds: string[] = []
+  const explicitDurationById = new Map<string, number>()
   const contextKeys: string[] = []
-  const textParts: string[] = []
 
   for (const event of events) {
     for (const taskId of event.explicitTaskIds) {
-      if (!explicitTaskIds.includes(taskId)) {
-        explicitTaskIds.push(taskId)
-      }
+      const prev = explicitDurationById.get(taskId)
+      const base = prev !== undefined ? prev : 0
+      explicitDurationById.set(taskId, base + event.durationSeconds)
     }
 
     for (const key of event.contextKeys) {
@@ -202,13 +206,35 @@ function buildWorkBlock(
         contextKeys.push(key)
       }
     }
+  }
 
+  const explicitTaskIds: string[] = []
+
+  for (const [taskId, duration] of explicitDurationById.entries()) {
+    if (duration >= MIN_EXPLICIT_ID_EVIDENCE_SECONDS) {
+      explicitTaskIds.push(taskId)
+    }
+  }
+
+  const textParts: string[] = []
+
+  for (const event of events) {
     const isNoiseEvent =
       event.explicitTaskIds.length === 0 && isEntertainmentNoiseText(event.searchText)
 
-    if (!isNoiseEvent && event.searchText.length > 0) {
-      textParts.push(event.searchText)
+    if (isNoiseEvent || event.searchText.length === 0) {
+      continue
     }
+
+    if (event.explicitTaskIds.length > 0) {
+      const hasSustainedId = event.explicitTaskIds.some((id) => explicitTaskIds.includes(id))
+
+      if (!hasSustainedId) {
+        continue
+      }
+    }
+
+    textParts.push(event.searchText)
   }
 
   const startedAt = new Date(segment.startMs).toISOString()

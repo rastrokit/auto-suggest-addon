@@ -82,6 +82,74 @@ function hasTitleOrTaskIdMatch(
   return false
 }
 
+const LONG_TITLE_TOKEN_THRESHOLD = 6
+const MIN_LONG_TITLE_TERMS = 3
+const MIN_LONG_TITLE_COVERAGE = 0.35
+
+const GENERIC_ENGINEERING_TERMS = new Set([
+  'api', 'back', 'backend', 'branch', 'build', 'commit', 'config', 'dados',
+  'dashboard', 'deploy', 'end', 'erro', 'evento', 'eventos', 'front', 'frontend',
+  'local', 'manifest', 'melhoria', 'melhorias', 'merge', 'modulo', 'painel',
+  'pedido', 'pipeline', 'pipelines', 'pull', 'release', 'request', 'server',
+  'service', 'sistema', 'teste', 'testes', 'ajuste', 'ajustes',
+])
+
+function buildUniqueQueryText(text: string): string {
+  const uniqueTokens: string[] = []
+  const seen = new Set<string>()
+
+  for (const token of tokenizeMeaningfulTerms(text)) {
+    if (!seen.has(token)) {
+      seen.add(token)
+      uniqueTokens.push(token)
+    }
+  }
+
+  return uniqueTokens.join(' ')
+}
+
+function hasStrongTitleEvidence(
+  task: CoreTask,
+  match: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  const headerTermsCount = countMatchedTerms(match)
+
+  if (headerTermsCount < 2 || !hasTitleOrTaskIdMatch(match)) {
+    return false
+  }
+
+  let matchedTitleTermsCount = 0
+  let hasNonGenericMatch = false
+
+  for (const [term, fields] of Object.entries(match)) {
+    if (!fields.includes('title') && !fields.includes('taskId')) {
+      continue
+    }
+
+    matchedTitleTermsCount += 1
+
+    if (fields.includes('taskId') || !GENERIC_ENGINEERING_TERMS.has(term)) {
+      hasNonGenericMatch = true
+    }
+  }
+
+  if (!hasNonGenericMatch) {
+    return false
+  }
+
+  const uniqueTitleTokens = new Set(tokenizeMeaningfulTerms(task.title))
+
+  if (uniqueTitleTokens.size < LONG_TITLE_TOKEN_THRESHOLD) {
+    return true
+  }
+
+  if (matchedTitleTermsCount >= MIN_LONG_TITLE_TERMS) {
+    return true
+  }
+
+  return matchedTitleTermsCount / uniqueTitleTokens.size >= MIN_LONG_TITLE_COVERAGE
+}
+
 export class LocalTaskMatcher {
   private readonly tasksById = new Map<string, CoreTask>()
   private readonly tasksList: CoreTask[] = []
@@ -209,28 +277,29 @@ export class LocalTaskMatcher {
       }
     }
 
-    if (block.combinedText.trim().length > 0) {
-      const results = this.searchIndex.search(block.combinedText)
+    const uniqueQueryText = buildUniqueQueryText(block.combinedText)
+
+    if (uniqueQueryText.length > 0) {
+      const results = this.searchIndex.search(uniqueQueryText)
       const qualifiedHeaderTasks = new Map<string, CoreTask>()
 
       for (const result of results.slice(0, 10)) {
-        const headerTermsCount = countMatchedTerms(result.match)
-
-        if (headerTermsCount < 2 || !hasTitleOrTaskIdMatch(result.match)) {
-          continue
-        }
-
         const taskId = String(result.id)
         const matchedHeaderTask = this.tasksById.get(taskId)
 
-        if (matchedHeaderTask !== undefined) {
-          qualifiedHeaderTasks.set(taskId, matchedHeaderTask)
-          addScore(matchedHeaderTask, result.score, 'bm25_fuzzy')
+        if (
+          matchedHeaderTask === undefined ||
+          !hasStrongTitleEvidence(matchedHeaderTask, result.match)
+        ) {
+          continue
         }
+
+        qualifiedHeaderTasks.set(taskId, matchedHeaderTask)
+        addScore(matchedHeaderTask, result.score, 'bm25_fuzzy')
       }
 
       if (qualifiedHeaderTasks.size > 0) {
-        const descResults = this.descriptionIndex.search(block.combinedText)
+        const descResults = this.descriptionIndex.search(uniqueQueryText)
 
         for (const descResult of descResults) {
           const qualifiedTask = qualifiedHeaderTasks.get(String(descResult.id))

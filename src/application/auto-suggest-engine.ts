@@ -32,6 +32,76 @@ const ADDON_ID = 'rastrokit-auto-suggest'
 const ADDON_NAME = 'Auto Suggest'
 const TASK_PAGE_LIMIT = 100
 const MAX_CONTINUITY_GAP_MS = 30 * 60 * 1000
+const WORKDAY_QUOTA_TOLERANCE_SECONDS = 300
+
+function resolvePunchTargetSeconds(punchDay: PunchDayLike | null): number | null {
+  if (punchDay === null || punchDay.marks.length === 0) {
+    return null
+  }
+
+  let worked = 0
+
+  if (punchDay.reportedWorkedSeconds !== undefined && punchDay.reportedWorkedSeconds > 0) {
+    worked = punchDay.reportedWorkedSeconds
+  }
+
+  if (worked === 0 && punchDay.workedSeconds !== undefined && punchDay.workedSeconds > 0) {
+    worked = punchDay.workedSeconds
+  }
+
+  let expected = 0
+
+  if (punchDay.expectedWorkSeconds !== undefined && punchDay.expectedWorkSeconds > 0) {
+    expected = punchDay.expectedWorkSeconds
+  }
+
+  const target = Math.max(worked, expected)
+
+  if (target <= 0) {
+    return null
+  }
+
+  return target
+}
+
+function sumLoggedSecondsOnDate(
+  existingEntries: readonly TimeEntryRecordDTO[],
+): number {
+  let total = 0
+
+  for (const entry of existingEntries) {
+    if (entry.status !== 'suggestion') {
+      total += entry.timeSpentSeconds
+    }
+  }
+
+  return total
+}
+
+function filterTimedExistingEntries(
+  existingEntries: readonly TimeEntryRecordDTO[],
+): TimeEntryRecordDTO[] {
+  const timed: TimeEntryRecordDTO[] = []
+
+  for (const entry of existingEntries) {
+    if (
+      entry.status === 'suggestion' ||
+      entry.startDate === undefined ||
+      entry.endDate === undefined
+    ) {
+      continue
+    }
+
+    const startMs = Date.parse(entry.startDate)
+    const endMs = Date.parse(entry.endDate)
+
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
+      timed.push(entry)
+    }
+  }
+
+  return timed
+}
 
 export interface IssueTrackerRunSummary {
   readonly workspaceId: string
@@ -243,7 +313,7 @@ export class IssueTrackerEngine {
     }
 
     const existingEntries = entriesResult.success
-    const memoryState = reconcileFeedback(memoryResult.success, existingEntries)
+    const memoryState = reconcileFeedback(memoryResult.success, existingEntries, date)
 
     const timelineResult = await this.context.core.observer.getTimeline({
       workspaceId,
@@ -322,15 +392,42 @@ export class IssueTrackerEngine {
       })
     }
 
+    const punchTargetSeconds = resolvePunchTargetSeconds(punchDay)
+    const loggedSeconds = sumLoggedSecondsOnDate(existingEntries)
+
+    if (
+      punchTargetSeconds !== null &&
+      loggedSeconds >= Math.max(0, punchTargetSeconds - WORKDAY_QUOTA_TOLERANCE_SECONDS)
+    ) {
+      await this.storageRepo.save(workspaceId, {
+        ...memoryState,
+        lastProcessedByDate: {
+          ...memoryState.lastProcessedByDate,
+          [date]: Math.max(lastProcessedForDate, maxSignalAtMs),
+        },
+      })
+
+      return Either.success({
+        workspaceId,
+        date,
+        createdCount: 0,
+        evaluatedBlocks: 0,
+        tasksCount: tasks.length,
+        signalsCount: signals.length,
+        uniqueIssuesCount: 0,
+      })
+    }
+
     const hasManualEntriesOnDate = existingEntries.some(
       (entry) => entry.status !== 'suggestion',
     )
+    const timedExistingEntries = filterTimedExistingEntries(existingEntries)
     const blocks = sessionizeTimeline({
       workspaceId,
       date,
       events: signals,
       idleIntervals: timelineResult.success.idleIntervals,
-      existingEntries: [],
+      existingEntries: timedExistingEntries,
       activeTimer: null,
       punchDay,
       config,
@@ -346,7 +443,13 @@ export class IssueTrackerEngine {
       !isNonWorkingDay && isExpectedWorkday(date, historyEntries)
 
     if (blocks.length === 0 && !hasWorkdayEvidence) {
-      await this.storageRepo.save(workspaceId, memoryState)
+      await this.storageRepo.save(workspaceId, {
+        ...memoryState,
+        lastProcessedByDate: {
+          ...memoryState.lastProcessedByDate,
+          [date]: Math.max(lastProcessedForDate, maxSignalAtMs),
+        },
+      })
 
       return Either.success({
         workspaceId,

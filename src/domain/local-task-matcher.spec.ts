@@ -417,4 +417,36 @@ describe('LocalTaskMatcher', () => {
     )
     expect(descBoosted?.task.taskId).toBe('81249')
   })
+
+  it('rejects generic engineering keyword inflation on unrelated long-title tasks', async () => {
+    const fillerTasks = Array.from({ length: 100 }, (_, index) =>
+      makeTask(`900${index}`, `Rotina operacional modulo ${index}`, 'OPERACOES'),
+    )
+    const matcher = new LocalTaskMatcher(
+      [
+        makeTask(
+          '79894',
+          'ERP V2 > DFE > NF-E > EVENTOS - API BACK-END - EVENTO 212120 - MANIFESTAÇÃO SOBRE PEDIDO DE TRANSFERÊNCIA DE CRÉDITO DE CBS EM OPERAÇÕES DE SUCESSÃO',
+          'FISCAL',
+        ),
+        makeTask('81249', 'Corrigir autenticacao OAuth', 'AUTH'),
+        ...fillerTasks,
+      ],
+      new NullSemanticScorer(),
+    )
+
+    const repeatedWindows = Array.from(
+      { length: 20 },
+      () => 'Antigravity — rastro-api manifest.yaml 1 pedido release',
+    ).join(' ')
+
+    const match = await matcher.matchBlock(
+      makeBlock({ combinedText: repeatedWindows }),
+      createEmptyMemoryState(),
+      null,
+      DEFAULT_AUTO_SUGGEST_CONFIG,
+    )
+
+    expect(match).toBeNull()
+  })
 })

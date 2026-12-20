@@ -44,6 +44,7 @@ function adjustWeight(
 export function reconcileFeedback(
   state: AssociativeMemoryState,
   existingEntries: readonly TimeEntryRecordDTO[],
+  targetDate: string,
 ): AssociativeMemoryState {
   if (state.publishedSuggestions.length === 0) {
     return state
@@ -65,6 +66,11 @@ export function reconcileFeedback(
   const nextDismissed = [...state.dismissedIssueKeys]
 
   for (const record of state.publishedSuggestions) {
+    if (record.date !== targetDate) {
+      remainingSuggestions.push(record)
+      continue
+    }
+
     const entry = entriesById.get(record.entryId)
 
     if (entry === undefined) {

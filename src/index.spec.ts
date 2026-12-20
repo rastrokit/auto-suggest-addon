@@ -215,4 +215,37 @@ describe('IssueTrackerAddon', () => {
     const noCtx = await privateAddon.triggerAllWorkspaces()
     expect(noCtx).toEqual([{ workspaceId: 'none', error: 'NO_ACTIVE_CONTEXT' }])
   })
+
+  it('targets only the active or event workspace when multiple workspaces exist instead of waking idle workspaces', async () => {
+    const addon = new IssueTrackerAddon()
+    const harness = createAddonContextHarness()
+    const listedWorkspaces: string[] = []
+
+    harness.setWorkspacesResult(Either.success([{ id: 'ws-1' }, { id: 'ws-2' }]))
+    harness.context.core.connections.list = vi.fn(async (workspaceId: string) => {
+      listedWorkspaces.push(workspaceId)
+      return Either.success([])
+    })
+
+    await addon.activate(harness.context)
+    // Multi-workspace boot must not scan every closed workspace
+    expect(listedWorkspaces).toEqual([])
+
+    const emit = async (eventName: string, payload?: unknown) => {
+      for (const listener of harness.listeners.get(eventName) ?? []) {
+        await (listener as (arg?: unknown) => Promise<void>)(payload)
+      }
+    }
+
+    await emit('workspace:changed', { currentWorkspaceId: 'ws-2' })
+    expect(listedWorkspaces).toEqual(['ws-2', 'ws-2'])
+
+    listedWorkspaces.length = 0
+    await emit('system:idle', { idleMinutes: 5 })
+    await emit('system:active', { idleMinutes: 5 })
+    await emit('timer:stop', { workspaceId: 'ws-1', currentSeconds: 60 })
+    expect(listedWorkspaces).toEqual(['ws-2', 'ws-2', 'ws-2', 'ws-2', 'ws-1', 'ws-1'])
+
+    await addon.deactivate()
+  })
 })
