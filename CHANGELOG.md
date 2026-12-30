@@ -1,5 +1,11 @@
 # @rastrokit/issue-tracker-addon
 
+## 0.1.4
+
+### Patch Changes
+
+- 602f31b: Update `@rastrokit/sdk` to `^0.23.0` and `requiredApiVersion` to `>=0.23.0`.
+
 ## 0.1.3
 
 ### Patch Changes
